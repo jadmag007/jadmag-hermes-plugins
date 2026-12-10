@@ -111,12 +111,18 @@ async function pullEnvKey(envName) {
   } catch (e) { return ''; }
 }
 
-let envPulled = false;
-async function ensureEnvPulled() {
-  if (envPulled) return;
-  envPulled = true;
-  if (!getApiK()) { const v = await pullEnvKey('OPENROUTER_API_KEY'); if (v) lsSet(LS_API, v); }
-  if (!getMgmtK()) { const v = await pullEnvKey('OPENROUTER_MANAGEMENT_API_KEY'); if (v) lsSet(LS_MGMT, v); }
+// One pull per page mount: the page effect resets pullPromise on mount,
+// loaders await the shared in-flight pull. An explicit Clear during the
+// same mount is not overridden (the resolved promise is reused).
+let pullPromise = null;
+function pullMissingKeysOnce() {
+  if (!pullPromise) {
+    pullPromise = (async () => {
+      if (!getApiK()) { const v = await pullEnvKey('OPENROUTER_API_KEY'); if (v) lsSet(LS_API, v); }
+      if (!getMgmtK()) { const v = await pullEnvKey('OPENROUTER_MANAGEMENT_API_KEY'); if (v) lsSet(LS_MGMT, v); }
+    })();
+  }
+  return pullPromise;
 }
 
 async function orFetch(path, opts) {
@@ -137,7 +143,7 @@ async function orFetch(path, opts) {
 }
 
 async function loadUsageData() {
-  await ensureEnvPulled();
+  await pullMissingKeysOnce();
   const k = getApiK() || getMgmtK();
   if (!k) throw new Error('no-keys');
   const keyRaw = await orFetch('/key', { key: k });
@@ -228,7 +234,7 @@ async function resolveHash() {
 function items_find(items, label) { return items.find((x) => x.label === label) || items[0]; }
 
 async function loadRoutingData() {
-  await ensureEnvPulled();
+  await pullMissingKeysOnce();
   const mgmtK = getMgmtK();
   if (!mgmtK) throw new Error('management key required');
   const hash = await resolveHash();
@@ -400,7 +406,7 @@ function OpenRouterPage() {
   const [period, setPeriod] = useState('7d');
   const [keysVersion, setKeysVersion] = useState(0);
   const [keysOpen, setKeysOpen] = useState(() => !getApiK());
-  useEffect(() => { ensureEnvPulled().then(() => { if (getApiK()) setKeysOpen(false); }).catch(() => {}); }, []);
+  useEffect(() => { pullPromise = null; pullMissingKeysOnce().then(() => { if (getApiK()) setKeysOpen(false); }).catch(() => {}); }, []);
   const usage = useUsage(keysVersion);
   const activity = useActivity(period, keysVersion);
 
