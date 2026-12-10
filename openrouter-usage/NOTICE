@@ -1,0 +1,9 @@
+openrouter-usage is a fork.
+
+The agent backend in `agent/` is a copy of hermes-agent-plugin-openrouter-usage
+by Philipp (Kartax) — https://github.com/Kartax/hermes-agent-plugin-openrouter-usage
+— used under the MIT License. See `agent/LICENSE` for the full text and the
+original copyright notice, which is preserved as required by that license.
+
+Modifications (desktop plugin, unified meter integration, translations)
+© 2026 jadmag007, MIT License (see ../LICENSE).
