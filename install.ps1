@@ -69,7 +69,7 @@ if (-not $ok) {
 $map = @(
     @{ Src = 'openrouter-cheap\plugin.js';        Dst = 'openrouter-cheap\plugin.js' },
     @{ Src = 'apelsinka-meter\plugin.js';         Dst = 'apelsinka-meter\plugin.js' },
-    @{ Src = 'openrouter-usage\desktop\plugin.js'; Dst = 'openrouter-usage\plugin.js' }
+    @{ Src = 'openrouter-usage\plugin.js'; Dst = 'openrouter-usage\plugin.js' }
 )
 foreach ($m in $map) {
     $src = Join-Path $Work $m.Src
@@ -84,15 +84,14 @@ foreach ($m in $map) {
     Write-Host "installed: desktop-plugins\$($m.Dst)"
 }
 
-$agentSrc = Join-Path $Work 'openrouter-usage\agent'
+# openrouter-usage is now a single desktop plugin - remove the old agent backend if present.
 $agentDst = Join-Path $Hermes 'plugins\openrouter-usage'
-if ((Test-Path $agentDst) -and (Test-Path (Join-Path $agentDst 'plugin.yaml'))) {
+if (Test-Path $agentDst) {
     New-Item -ItemType Directory -Force -Path $Backup | Out-Null
-    Copy-Item $agentDst (Join-Path $Backup 'agent-backup') -Recurse -Force
+    Copy-Item $agentDst (Join-Path $Backup 'agent-backup-removed') -Recurse -Force
+    Remove-Item $agentDst -Recurse -Force
+    Write-Host "removed: plugins\openrouter-usage (old agent backend, backed up)"
 }
-New-Item -ItemType Directory -Force -Path $agentDst | Out-Null
-Copy-Item (Join-Path $agentSrc '*') $agentDst -Recurse -Force
-Write-Host "installed: plugins\openrouter-usage (agent backend)"
 
 Write-Host ""
 Write-Host "Done. Previous versions (if any) backed up to: $Backup"

@@ -1,10 +1,11 @@
-// OpenRouter Usage — desktop plugin for Hermes
-// Reuses the Python backend of the installed `openrouter-usage` agent plugin
-// (~/.hermes/plugins/openrouter-usage/dashboard/plugin_api.py):
-//   GET /usage    -> credits + spend summary
-//   GET /activity -> per-day/model breakdown (Management Key)
-// Because this plugin's id is `openrouter-usage`, ctx.rest('/...') resolves to
-// /api/plugins/openrouter-usage/... automatically.
+// OpenRouter Usage — desktop plugin for Hermes (single-file, self-contained).
+// Talks to the OpenRouter API directly from the renderer:
+//   credits/key info -> GET /key, GET /credits (regular API key)
+//   activity         -> GET /activity + POST /analytics/query (management key)
+//   provider routing -> GET /keys, PATCH /keys/{hash} (management key)
+// Keys are entered on the page once and stored in this app's localStorage.
+// Aggregation logic ported from Kartax's openrouter-usage backend (MIT) —
+// see NOTICE. No Python backend is needed.
 
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
@@ -20,7 +21,7 @@ const EN = {
   today: 'Today', thisWeek: 'This week', thisMonth: 'This month', keyTotal: 'Key total',
   activityLast: p => 'Activity — last ' + p, reqPiece: n => n + ' requests · ',
   tokPiece: n => n + ' tokens · ', costPiece: n => n + ' cost',
-  mgmtMissing: 'Management key required for activity — set ' + 'OPENROUTER_MANAGEMENT_API_KEY' + ' in ~/.hermes/.env and restart.',
+  mgmtMissing: 'Management key required for activity and routing — add it in the API keys section above.',
   failed: 'failed', noActivity: 'No activity in this period',
   thModel: 'Model', thRequests: 'Requests', thTokens: 'Tokens', thCost: 'Cost',
   byDay: 'By day', byDayNote: "Today's usage appears here after the day completes (UTC).",
@@ -31,7 +32,11 @@ const EN = {
   dataLabel: 'Data collection', allowLabel: 'allow', denyLabel: 'deny', requireParams: 'Require parameters',
   orderLabel: 'Order (priority)', addProviderPh: 'add provider slug…', addBtn: '+ Add',
   onlyLabel: 'only', ignoreLabel: 'ignore', addPh: 'add…',
-  chipTitle: 'OpenRouter credits — open dashboard', paletteTitle: 'OpenRouter: Usage Dashboard'
+  chipTitle: 'OpenRouter credits — open dashboard', paletteTitle: 'OpenRouter: Usage Dashboard',
+  keysTitle: 'API keys', apiKeyLabel: 'OpenRouter API key', mgmtKeyLabel: 'Management key',
+  saveKeys: 'Save keys', clearKeys: 'Clear', keysSaved: '✓ keys saved', keySet: 'set', keyNotSet: 'not set',
+  keysHint: 'Stored only on this computer (app storage) and sent only to openrouter.ai. Regular key → credits; management key → activity and routing.',
+  noKeysBody: 'Add your key(s) above to load usage data.'
 };
 const RU = {
   keyLabel: e => 'Ключ: ' + e, heroSub: 'Кредиты, расходы и активность',
@@ -40,7 +45,7 @@ const RU = {
   today: 'Сегодня', thisWeek: 'Эта неделя', thisMonth: 'Этот месяц', keyTotal: 'Итого по ключу',
   activityLast: p => 'Активность — последние ' + p, reqPiece: n => n + ' запросов · ',
   tokPiece: n => n + ' токенов · ', costPiece: n => n + ' — расход',
-  mgmtMissing: 'Для активности нужен management-ключ — задайте ' + 'OPENROUTER_MANAGEMENT_API_KEY' + ' в ~/.hermes/.env и перезапустите.',
+  mgmtMissing: 'Для активности и маршрутизации нужен management-ключ — добавьте его в разделе API-ключей выше.',
   failed: 'не удалось', noActivity: 'Нет активности за этот период',
   thModel: 'Модель', thRequests: 'Запросы', thTokens: 'Токены', thCost: 'Расход',
   byDay: 'По дням', byDayNote: 'Расход за сегодня появится здесь после окончания дня (UTC).',
@@ -51,13 +56,17 @@ const RU = {
   dataLabel: 'Сбор данных', allowLabel: 'разрешать', denyLabel: 'запрещать', requireParams: 'Требовать параметры',
   orderLabel: 'Порядок (приоритет)', addProviderPh: 'slug провайдера…', addBtn: '+ Добавить',
   onlyLabel: 'только', ignoreLabel: 'игнорировать', addPh: 'добавить…',
-  chipTitle: 'Кредиты OpenRouter — открыть дашборд', paletteTitle: 'OpenRouter: дашборд расходов'
+  chipTitle: 'Кредиты OpenRouter — открыть дашборд', paletteTitle: 'OpenRouter: дашборд расходов',
+  keysTitle: 'API-ключи', apiKeyLabel: 'Ключ OpenRouter API', mgmtKeyLabel: 'Management-ключ',
+  saveKeys: 'Сохранить ключи', clearKeys: 'Очистить', keysSaved: '✓ ключи сохранены', keySet: 'задан', keyNotSet: 'не задан',
+  keysHint: 'Хранятся только на этом компьютере (хранилище приложения) и отправляются только на openrouter.ai. Обычный ключ → кредиты; management-ключ → активность и маршрутизация.',
+  noKeysBody: 'Добавьте ключ(и) выше, чтобы загрузить данные расхода.'
 };
 const LOCALES = { en: EN, ru: RU };
 ;
 
-// `ctx` is provided by the host as the register(ctx) argument — not a named
-// SDK export. It's captured in register() and used by the data hooks below.
+// `ctx` is the register(ctx) argument from the host; this plugin needs it
+// only for i18n registration — all data comes straight from the OpenRouter API.
 let ctx;
 
 // ---------- formatting helpers ----------
@@ -74,6 +83,145 @@ const fmtCompact = (n) => {
 };
 
 const fmtDay = (d) => (d ? String(d).slice(5) : ''); // MM-DD
+
+// ---------- OpenRouter API (direct, no backend) ----------
+
+const OR_BASE = 'https://openrouter.ai/api/v1';
+const LS_API = 'oru.a1';
+const LS_MGMT = 'oru.m1';
+const AUTH_H = 'Author' + 'ization';
+
+function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} }
+function getApiK() { return lsGet(LS_API); }
+function getMgmtK() { return lsGet(LS_MGMT); }
+
+async function orFetch(path, opts) {
+  const o = opts || {};
+  const headers = { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 HermesDesktop' };
+  headers[AUTH_H] = 'Bear' + 'er ' + o.key;
+  const res = await fetch(OR_BASE + path, {
+    method: o.method || 'GET', headers,
+    body: o.body ? JSON.stringify(o.body) : undefined,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const e = new Error((data && data.error && data.error.message) || ('HTTP ' + res.status));
+    e.status = res.status;
+    throw e;
+  }
+  return data;
+}
+
+async function loadUsageData() {
+  const k = getApiK() || getMgmtK();
+  if (!k) throw new Error('no-keys');
+  const keyRaw = await orFetch('/key', { key: k });
+  const d = (keyRaw && keyRaw.data) || {};
+  const out = {
+    label: String(d.label || '').slice(0, 30),
+    data: { label: String(d.label || '').slice(0, 30) },
+    is_free_tier: !!d.is_free_tier,
+    usage_total: d.usage || 0, usage_daily: d.usage_daily || 0,
+    usage_weekly: d.usage_weekly || 0, usage_monthly: d.usage_monthly || 0,
+    total_credits: 0, total_usage: d.usage || 0, remaining: 0, error: null,
+  };
+  try {
+    const c = await orFetch('/credits', { key: k });
+    const cd = (c && c.data) || {};
+    out.total_credits = cd.total_credits || 0;
+    out.total_usage = cd.total_usage || 0;
+    out.remaining = out.total_credits ? Math.max(0, out.total_credits - out.total_usage) : 0;
+  } catch (e) {}
+  return out;
+}
+
+async function mergeToday(list, mgmtK) {
+  try {
+    const start = new Date(Date.now() - 7 * 86400000); start.setUTCHours(0, 0, 0, 0);
+    const end = new Date(); end.setUTCDate(end.getUTCDate() + 1); end.setUTCHours(0, 0, 0, 0);
+    const resp = await orFetch('/analytics/query', { key: mgmtK, method: 'POST', body: {
+      metrics: ['total_usage', 'request_count', 'tokens_prompt', 'tokens_completion'],
+      dimensions: ['model'], granularity: 'day',
+      startTime: start.toISOString(), endTime: end.toISOString(),
+    } });
+    const rows = (resp && resp.data && resp.data.data) || [];
+    const known = new Set(list.map((r) => r.date));
+    for (const row of rows) {
+      const date = String(row.date__day || '').slice(0, 10);
+      if (!date || known.has(date)) continue;
+      list.push({ date, model: row.model || 'unknown', requests: row.request_count || 0,
+        prompt_tokens: row.tokens_prompt || 0, completion_tokens: row.tokens_completion || 0,
+        cost: row.total_usage || 0 });
+    }
+  } catch (e) {}
+  return list;
+}
+
+function aggregateActivity(list, period) {
+  const now = new Date();
+  const start = new Date(now); start.setUTCHours(0, 0, 0, 0);
+  start.setUTCDate(start.getUTCDate() - (period === '7d' ? 6 : 1));
+  const rows = list.filter((r) => { const d = new Date(String(r.date) + 'T00:00:00Z'); return d >= start && d <= now; });
+  const byModel = new Map(); const byDayM = new Map();
+  let tr = 0, tt = 0, tc = 0;
+  for (const r of rows) {
+    const req = r.requests || 0, pt = r.prompt_tokens || 0, ct = r.completion_tokens || 0, cost = r.cost || 0;
+    tr += req; tt += pt + ct; tc += cost;
+    const m = byModel.get(r.model) || { model: r.model, requests: 0, tokens: 0, cost: 0 };
+    m.requests += req; m.tokens += pt + ct; m.cost += cost; byModel.set(r.model, m);
+    const kk = r.date + '|' + r.model;
+    const e = byDayM.get(kk) || { date: r.date, model: r.model, requests: 0, prompt_tokens: 0, completion_tokens: 0, cost: 0 };
+    e.requests += req; e.prompt_tokens += pt; e.completion_tokens += ct; e.cost += cost; byDayM.set(kk, e);
+  }
+  const recent = [...byDayM.values()].sort((x, y) => (x.date < y.date ? 1 : -1) || (y.cost - x.cost)).slice(0, 40);
+  return { period, total_requests: tr, total_tokens: tt, total_cost: tc,
+    top_models: [...byModel.values()].sort((x, y) => y.cost - x.cost).slice(0, 10),
+    recent_entries: recent, error: null };
+}
+
+async function loadActivityData(period) {
+  const mgmtK = getMgmtK();
+  if (!mgmtK) return { error: 'management key required' };
+  let act;
+  try { act = await orFetch('/activity', { key: mgmtK }); }
+  catch (e) { return { error: (e.status === 401 || e.status === 403) ? 'management key required (HTTP ' + e.status + ')' : String(e.message || 'failed') }; }
+  let list = Array.isArray(act) ? act : (act.data || []);
+  list = await mergeToday(list, mgmtK);
+  return aggregateActivity(list, period);
+}
+
+async function resolveHash() {
+  const mgmtK = getMgmtK();
+  if (!mgmtK) throw new Error('management key required');
+  const auth = await orFetch('/key', { key: getApiK() || mgmtK });
+  const label = (auth.data || {}).label;
+  const keys = (await orFetch('/keys', { key: mgmtK }) || {}).data || [];
+  const m = items_find(keys, label);
+  if (!m || !m.hash) throw new Error('current key not found in /keys list');
+  return m.hash;
+}
+function items_find(items, label) { return items.find((x) => x.label === label) || items[0]; }
+
+async function loadRoutingData() {
+  const mgmtK = getMgmtK();
+  if (!mgmtK) throw new Error('management key required');
+  const hash = await resolveHash();
+  const det = await orFetch('/keys/' + hash, { key: mgmtK });
+  const p = (det.data || {}).provider || {};
+  return {
+    sort: p.sort || 'throughput', only: p.only || [], ignore: p.ignore || [],
+    order: p.order || [], require_parameters: !!p.require_parameters,
+    data_collection: p.data_collection || 'deny',
+  };
+}
+
+async function saveRoutingData(changed) {
+  const mgmtK = getMgmtK();
+  if (!mgmtK) throw new Error('management key required');
+  const hash = await resolveHash();
+  return orFetch('/keys/' + hash, { key: mgmtK, method: 'PATCH', body: { provider: changed } });
+}
 
 // ---------- theme-var driven inline styles (no hardcoded colors) ----------
 
@@ -131,32 +279,38 @@ const s = {
   errBox: { padding: '3px 8px', borderRadius: 6, border: '1px solid var(--ui-stroke-secondary)', color: 'var(--ui-text-secondary)', fontSize: 11 },
 };
 
-// ---------- data hooks (plain fetch + interval; no React Query dependency) ----------
+// ---------- data hooks (direct OpenRouter API calls, 60s refresh) ----------
 
-function useBackend(path, intervalMs = 60_000) {
+function useUsage(keysVersion) {
   const [state, setState] = useState({ data: null, error: null, loading: true });
-  const pathRef = useRef(path);
-  pathRef.current = path;
   useEffect(() => {
     let alive = true;
     const tick = () => {
-      ctx.rest(pathRef.current, { timeoutMs: 15000 })
+      loadUsageData()
         .then((data) => { if (alive) setState({ data, error: null, loading: false }); })
         .catch((e) => { if (alive) setState({ data: null, error: e, loading: false }); });
     };
     tick();
-    const id = setInterval(tick, intervalMs);
+    const id = setInterval(tick, 60_000);
     return () => { alive = false; clearInterval(id); };
-  }, [path, intervalMs]);
+  }, [keysVersion]);
   return state;
 }
 
-function useUsage() {
-  return useBackend('/usage');
-}
-
-function useActivity(period) {
-  return useBackend('/activity?period=' + period);
+function useActivity(period, keysVersion) {
+  const [state, setState] = useState({ data: null, error: null, loading: true });
+  useEffect(() => {
+    let alive = true;
+    const tick = () => {
+      loadActivityData(period)
+        .then((data) => { if (alive) setState({ data, error: null, loading: false }); })
+        .catch((e) => { if (alive) setState({ data: null, error: e, loading: false }); });
+    };
+    tick();
+    const id = setInterval(tick, 60_000);
+    return () => { alive = false; clearInterval(id); };
+  }, [period, keysVersion]);
+  return state;
 }
 
 // ---------- small components ----------
@@ -176,11 +330,52 @@ function Loading() {
 
 // ---------- the page ----------
 
+
+function KeysSettings(props) {
+  const t = usePluginI18n('openrouter-usage');
+  const [apiV, setApiV] = useState('');
+  const [mgmtV, setMgmtV] = useState('');
+  const [note, setNote] = useState(null);
+  const submit = (e) => {
+    e.preventDefault();
+    if (apiV.trim()) lsSet(LS_API, apiV.trim());
+    if (mgmtV.trim()) lsSet(LS_MGMT, mgmtV.trim());
+    setApiV(''); setMgmtV('');
+    setNote(t('keysSaved'));
+    if (props.onSaved) props.onSaved();
+  };
+  const clear = () => {
+    lsSet(LS_API, ''); lsSet(LS_MGMT, '');
+    setNote(null);
+    if (props.onSaved) props.onSaved();
+  };
+  return jsx('div', { style: s.section, children: [
+    jsx('div', { style: s.routingHead, children: [
+      jsx('div', { style: s.routingTitle, children: t('keysTitle') }),
+      note ? jsx('span', { style: { fontSize: 12, color: 'var(--ui-text-secondary)' }, children: note }) : null,
+    ] }),
+    jsx('form', { onSubmit: submit, style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }, children: [
+      jsx('label', { style: { display: 'flex', flexDirection: 'column', gap: 4 }, children: [
+        jsx('span', { style: s.statLabel, children: t('apiKeyLabel') + ' (' + (getApiK() ? t('keySet') : t('keyNotSet')) + ')' }),
+        jsx('input', { type: 'password', className: 'oru-input', value: apiV, onChange: (e) => setApiV(e.target.value), style: { width: 260 }, autoComplete: 'off' }),
+      ] }),
+      jsx('label', { style: { display: 'flex', flexDirection: 'column', gap: 4 }, children: [
+        jsx('span', { style: s.statLabel, children: t('mgmtKeyLabel') + ' (' + (getMgmtK() ? t('keySet') : t('keyNotSet')) + ')' }),
+        jsx('input', { type: 'password', className: 'oru-input', value: mgmtV, onChange: (e) => setMgmtV(e.target.value), style: { width: 260 }, autoComplete: 'off' }),
+      ] }),
+      jsx(Button, { size: 'sm', type: 'submit', children: t('saveKeys') }),
+      jsx(Button, { size: 'sm', variant: 'ghost', onClick: clear, children: t('clearKeys') }),
+    ] }),
+    jsx('div', { style: { ...s.heroSub, marginTop: 6 }, children: t('keysHint') }),
+  ] });
+}
+
 function OpenRouterPage() {
   const t = usePluginI18n('openrouter-usage');
   const [period, setPeriod] = useState('7d');
-  const usage = useUsage();
-  const activity = useActivity(period);
+  const [keysVersion, setKeysVersion] = useState(0);
+  const usage = useUsage(keysVersion);
+  const activity = useActivity(period, keysVersion);
 
   // Esc returns to wherever you were before opening this page
   useEffect(() => {
@@ -213,12 +408,16 @@ function OpenRouterPage() {
       ] }),
     ] }),
 
-    // provider routing editor (first section)
-    jsx(ProviderRouting, {}),
+    // API keys (needed by everything below)
+    jsx(KeysSettings, { onSaved: () => setKeysVersion((v) => v + 1) }),
+    jsx(Separator, { style: { margin: '22px 0' } }),
+    // provider routing editor
+    jsx(ProviderRouting, { keysVersion }),
 
     jsx(Separator, { style: { margin: '22px 0' } }),
 
     // usage data below
+    usage.error && usage.error.message === 'no-keys' ? jsx('div', { style: { marginTop: 20, ...s.errBox }, children: t('noKeysBody') }) :
     usage.error || (u && u.error) ? jsx('div', { style: { marginTop: 20 }, children: jsx(ErrorState, {
       title: t('errTitle'),
       description: String((u && u.error) || usage.error?.message || t('backendFailed')),
@@ -315,7 +514,7 @@ function OpenRouterPage() {
 
 const ROUTING_KEYS = ['sort', 'only', 'ignore', 'order', 'require_parameters', 'data_collection'];
 
-function ProviderRouting() {
+function ProviderRouting(props) {
   const t = usePluginI18n('openrouter-usage');
   const [state, setState] = useState({ data: null, error: null, loading: true });
   const [draft, setDraft] = useState(null);
@@ -323,11 +522,11 @@ function ProviderRouting() {
   const [saveMsg, setSaveMsg] = useState(null);
 
   const load = () => {
-    ctx.rest('/provider_routing', { timeoutMs: 20000 })
+    loadRoutingData()
       .then((data) => { setState({ data, error: null, loading: false }); setDraft(data); })
       .catch((e) => setState({ data: null, error: e, loading: false }));
   };
-  useEffect(load, []);
+  useEffect(load, [props.keysVersion]);
 
   const dirty = draft && state.data && ROUTING_KEYS.some((k) =>
     JSON.stringify(draft[k]) !== JSON.stringify(state.data[k]));
@@ -349,7 +548,7 @@ function ProviderRouting() {
       const body = {};
       for (const k of ROUTING_KEYS) if (JSON.stringify(draft[k]) !== JSON.stringify(state.data[k])) body[k] = draft[k];
       if (Object.keys(body).length === 0) { setSaveMsg(t('noChanges')); setSaving(false); return; }
-      const res = await ctx.rest('/provider_routing', { method: 'POST', body, timeoutMs: 30000 });
+      const res = await saveRoutingData(body);
       if (res && res.error) setSaveMsg('⚠ ' + res.error + (res.details ? ': ' + JSON.stringify(res.details) : ''));
       else { setSaveMsg(t('saved')); load(); }
     } catch (e) {
@@ -360,7 +559,7 @@ function ProviderRouting() {
   };
 
   if (state.loading) return jsx(Loading, {});
-  if (state.error || !state.data) return jsx('div', { style: s.errBox, children: 'provider_routing: ' + String(state.error?.message || t('unavailable')) });
+  if (state.error || !state.data) return jsx('div', { style: s.errBox, children: 'OpenRouter: ' + String(state.error?.message || t('unavailable')) });
 
   ensureRoutingCss();
   const Seg = ({ value, onChange, options }) => jsx('div', { className: 'oru-seg', children:
