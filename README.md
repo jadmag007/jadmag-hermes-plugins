@@ -1,10 +1,8 @@
-<p align="right">
-  <a href="#english"><b>English</b></a> | <a href="#russian">Русский</a>
-</p>
-
 <a id="english"></a>
 
-# Hermes desktop plugins
+<h1 align="center">Jadmag plugins</h1>
+
+<p align="center"><a href="#english"><b>English</b></a> | <a href="#russian">Русский</a></p>
 
 User plugins for the Hermes desktop app.
 
@@ -25,7 +23,9 @@ Plugins follow the Hermes UI language automatically. English and Russian bundles
 
 <a id="russian"></a>
 
-# Плагины рабочего стола Hermes
+<h1 align="center">Плагины Jadmag</h1>
+
+<p align="center"><a href="#english">English</a> | <a href="#russian"><b>Русский</b></a></p>
 
 Пользовательские плагины для приложения Hermes desktop.
 
