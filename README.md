@@ -1,3 +1,9 @@
+<p align="right">
+  <a href="#english"><b>English</b></a> | <a href="#russian">Русский</a>
+</p>
+
+<a id="english"></a>
+
 # Hermes desktop plugins
 
 User plugins for the Hermes desktop app.
@@ -16,6 +22,8 @@ Desktop plugins: copy the plugin folder into `%LOCALAPPDATA%\hermes\desktop-plug
 Plugins follow the Hermes UI language automatically. English and Russian bundles ship with every plugin; other UI languages fall back to English.
 
 ---
+
+<a id="russian"></a>
 
 # Плагины рабочего стола Hermes
 

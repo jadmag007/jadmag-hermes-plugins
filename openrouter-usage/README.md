@@ -1,3 +1,9 @@
+<p align="right">
+  <a href="#english"><b>English</b></a> | <a href="#russian">Русский</a>
+</p>
+
+<a id="english"></a>
+
 # openrouter-usage (fork)
 
 OpenRouter usage dashboard for Hermes: credits/balance page, activity, and a
@@ -9,6 +15,8 @@ Layout:
 - `desktop/plugin.js` — desktop plugin (page `/openrouter`, sidebar entry, Ctrl+K command), English/Russian.
 
 ---
+
+<a id="russian"></a>
 
 # openrouter-usage (форк)
 
