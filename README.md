@@ -1,6 +1,6 @@
 <h1 align="center">Jadmag plugins</h1>
 
-<p align="center"><b>Русский</b> | <a href="/jadmag007/jadmag-hermes-plugins/blob/main/readme/README.en.md">English</a></p>
+<p align="center"><b>Русский</b> | <a href="https://github.com/jadmag007/jadmag-hermes-plugins/blob/main/readme/README.en.md">English</a></p>
 
 Пользовательские плагины для приложения Hermes desktop.
 

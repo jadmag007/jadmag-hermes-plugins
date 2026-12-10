@@ -1,4 +1,4 @@
-[Русский](/jadmag007/jadmag-hermes-plugins/blob/main/openrouter-usage/README.md) | **English**
+[Русский](https://github.com/jadmag007/jadmag-hermes-plugins/blob/main/openrouter-usage/README.md) | **English**
 
 # openrouter-usage
 
