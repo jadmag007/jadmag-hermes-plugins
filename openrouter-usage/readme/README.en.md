@@ -9,9 +9,12 @@ plugin talks to openrouter.ai directly.
 Layout:
 - `plugin.js` — the only plugin file (page `/openrouter`, sidebar entry, Ctrl+K command), English/Russian.
 
-Keys: enter your regular and management keys once in the "API keys" section on
-the plugin page. They are stored locally in the app and sent only to
-openrouter.ai. The regular key covers credits; the management key unlocks
-activity and routing.
+Keys: the regular key is auto-pulled from your Hermes .env when set there;
+enter the management key manually via the gear button at the top right
+(the keys panel is collapsed by default and opens only when a key is missing).
+Keys are stored locally in the app and sent only to openrouter.ai. The regular
+key covers credits; the management key unlocks activity and routing. The
+provider routing editor is likewise collapsed by default (section heading).
+Free models appear in the statistics at $0.
 
 See `NOTICE` for the original MIT-licensed work by Philipp (Kartax).

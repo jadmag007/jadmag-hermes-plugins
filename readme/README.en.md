@@ -6,7 +6,7 @@ User plugins for the Hermes desktop app.
 
 - `openrouter-cheap/` — status-bar chip: 10 cheapest OpenRouter programming models ($/M in/out/cache). Click a row to copy its slug.
 - `apelsinka-meter/` — unified status-bar meter: session tokens, cache cost, session cost, OpenRouter balance, context fill. Click for a full summary.
-- `openrouter-usage/` — OpenRouter usage dashboard page (credits, activity) + provider routing editor. Single file, no backend: keys are entered on the plugin page. See its `NOTICE` and `README.md`.
+- `openrouter-usage/` — OpenRouter usage dashboard page (credits, activity) + provider routing editor. Single file, no backend: the regular key is auto-pulled from your Hermes .env; the management key is entered via the gear button on the page. See its `NOTICE` and `README.md`.
 
 ## Install
 

@@ -3,7 +3,9 @@
 //   credits/key info -> GET /key, GET /credits (regular API key)
 //   activity         -> GET /activity + POST /analytics/query (management key)
 //   provider routing -> GET /keys, PATCH /keys/{hash} (management key)
-// Keys are entered on the page once and stored in this app's localStorage.
+// Keys: the regular key is auto-pulled from this profile's Hermes .env
+// (via the desktop bridge reveal) when present; either key can also be
+// entered manually. Stored in this app's localStorage.
 // Aggregation logic ported from Kartax's openrouter-usage backend (MIT) —
 // see NOTICE. No Python backend is needed.
 
@@ -13,7 +15,7 @@ import {
   host,
   ROUTES_AREA, SIDEBAR_NAV_AREA, PALETTE_AREA,
   Button, Badge, Skeleton, Separator,
-  ErrorState, EmptyState, Codicon, cn, usePluginI18n } from '@hermes/plugin-sdk'
+  ErrorState, EmptyState, Codicon, DisclosureCaret, cn, usePluginI18n } from '@hermes/plugin-sdk'
 const EN = {
   keyLabel: e => 'Key: ' + e, heroSub: 'Credits, spend and activity',
   errTitle: 'Could not reach OpenRouter', backendFailed: 'Backend request failed',
@@ -21,7 +23,7 @@ const EN = {
   today: 'Today', thisWeek: 'This week', thisMonth: 'This month', keyTotal: 'Key total',
   activityLast: p => 'Activity — last ' + p, reqPiece: n => n + ' requests · ',
   tokPiece: n => n + ' tokens · ', costPiece: n => n + ' cost',
-  mgmtMissing: 'Management key required for activity and routing — add it in the API keys section above.',
+  mgmtMissing: 'Management key required for activity and routing — add it via the gear button at the top right.',
   failed: 'failed', noActivity: 'No activity in this period',
   thModel: 'Model', thRequests: 'Requests', thTokens: 'Tokens', thCost: 'Cost',
   byDay: 'By day', byDayNote: "Today's usage appears here after the day completes (UTC).",
@@ -35,8 +37,9 @@ const EN = {
   chipTitle: 'OpenRouter credits — open dashboard', paletteTitle: 'OpenRouter: Usage Dashboard',
   keysTitle: 'API keys', apiKeyLabel: 'OpenRouter API key', mgmtKeyLabel: 'Management key',
   saveKeys: 'Save keys', clearKeys: 'Clear', keysSaved: '✓ keys saved', keySet: 'set', keyNotSet: 'not set',
-  keysHint: 'Stored only on this computer (app storage) and sent only to openrouter.ai. Regular key → credits; management key → activity and routing.',
-  noKeysBody: 'Add your key(s) above to load usage data.'
+  free: 'free',
+  keysHint: 'The regular key is auto-pulled from your Hermes .env when available; the management key is entered here. Stored only on this computer (app storage), sent only to openrouter.ai. Regular key → credits; management key → activity and routing.',
+  noKeysBody: 'Add your key(s) via the gear button at the top right to load usage data.'
 };
 const RU = {
   keyLabel: e => 'Ключ: ' + e, heroSub: 'Кредиты, расходы и активность',
@@ -45,7 +48,7 @@ const RU = {
   today: 'Сегодня', thisWeek: 'Эта неделя', thisMonth: 'Этот месяц', keyTotal: 'Итого по ключу',
   activityLast: p => 'Активность — последние ' + p, reqPiece: n => n + ' запросов · ',
   tokPiece: n => n + ' токенов · ', costPiece: n => n + ' — расход',
-  mgmtMissing: 'Для активности и маршрутизации нужен management-ключ — добавьте его в разделе API-ключей выше.',
+  mgmtMissing: 'Для активности и маршррутизации нужен management-ключ — добавьте его под шестерёнкой справа вверху.',
   failed: 'не удалось', noActivity: 'Нет активности за этот период',
   thModel: 'Модель', thRequests: 'Запросы', thTokens: 'Токены', thCost: 'Расход',
   byDay: 'По дням', byDayNote: 'Расход за сегодня появится здесь после окончания дня (UTC).',
@@ -59,8 +62,9 @@ const RU = {
   chipTitle: 'Кредиты OpenRouter — открыть дашборд', paletteTitle: 'OpenRouter: дашборд расходов',
   keysTitle: 'API-ключи', apiKeyLabel: 'Ключ OpenRouter API', mgmtKeyLabel: 'Management-ключ',
   saveKeys: 'Сохранить ключи', clearKeys: 'Очистить', keysSaved: '✓ ключи сохранены', keySet: 'задан', keyNotSet: 'не задан',
-  keysHint: 'Хранятся только на этом компьютере (хранилище приложения) и отправляются только на openrouter.ai. Обычный ключ → кредиты; management-ключ → активность и маршрутизация.',
-  noKeysBody: 'Добавьте ключ(и) выше, чтобы загрузить данные расхода.'
+  free: 'бесплатно',
+  keysHint: 'Обычный ключ сам подтягивается из .env Hermes, если он там есть; management-ключ вводится здесь. Хранится только на этом компьютере (хранилище приложения) и отправляется только на openrouter.ai. Обычный ключ → кредиты; management-ключ → активность и маршрутизация.',
+  noKeysBody: 'Добавьте ключ(и) под шестерёнкой справа вверху, чтобы загрузить данные расхода.'
 };
 const LOCALES = { en: EN, ru: RU };
 ;
@@ -96,6 +100,25 @@ function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorag
 function getApiK() { return lsGet(LS_API); }
 function getMgmtK() { return lsGet(LS_MGMT); }
 
+// Auto-pull keys from this profile's Hermes .env via the desktop bridge
+// (the same reveal the Keys settings page uses). Silent: on any failure
+// the manual fields remain the fallback. Runs once per page load; an
+// explicit Clear in the UI is not overridden afterwards.
+async function pullEnvKey(envName) {
+  try {
+    const d = await window.hermesDesktop.api({ path: '/api/env/reveal', method: 'POST', body: { key: envName } });
+    return d && typeof d.value === 'string' ? d.value.trim() : '';
+  } catch (e) { return ''; }
+}
+
+let envPulled = false;
+async function ensureEnvPulled() {
+  if (envPulled) return;
+  envPulled = true;
+  if (!getApiK()) { const v = await pullEnvKey('OPENROUTER_API_KEY'); if (v) lsSet(LS_API, v); }
+  if (!getMgmtK()) { const v = await pullEnvKey('OPENROUTER_MANAGEMENT_API_KEY'); if (v) lsSet(LS_MGMT, v); }
+}
+
 async function orFetch(path, opts) {
   const o = opts || {};
   const headers = { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 HermesDesktop' };
@@ -114,6 +137,7 @@ async function orFetch(path, opts) {
 }
 
 async function loadUsageData() {
+  await ensureEnvPulled();
   const k = getApiK() || getMgmtK();
   if (!k) throw new Error('no-keys');
   const keyRaw = await orFetch('/key', { key: k });
@@ -176,7 +200,7 @@ function aggregateActivity(list, period) {
   }
   const recent = [...byDayM.values()].sort((x, y) => (x.date < y.date ? 1 : -1) || (y.cost - x.cost)).slice(0, 40);
   return { period, total_requests: tr, total_tokens: tt, total_cost: tc,
-    top_models: [...byModel.values()].sort((x, y) => y.cost - x.cost).slice(0, 10),
+    top_models: [...byModel.values()].sort((x, y) => (y.cost - x.cost) || (y.tokens - x.tokens)).slice(0, 30),
     recent_entries: recent, error: null };
 }
 
@@ -204,6 +228,7 @@ async function resolveHash() {
 function items_find(items, label) { return items.find((x) => x.label === label) || items[0]; }
 
 async function loadRoutingData() {
+  await ensureEnvPulled();
   const mgmtK = getMgmtK();
   if (!mgmtK) throw new Error('management key required');
   const hash = await resolveHash();
@@ -374,6 +399,8 @@ function OpenRouterPage() {
   const t = usePluginI18n('openrouter-usage');
   const [period, setPeriod] = useState('7d');
   const [keysVersion, setKeysVersion] = useState(0);
+  const [keysOpen, setKeysOpen] = useState(() => !getApiK());
+  useEffect(() => { ensureEnvPulled().then(() => { if (getApiK()) setKeysOpen(false); }).catch(() => {}); }, []);
   const usage = useUsage(keysVersion);
   const activity = useActivity(period, keysVersion);
 
@@ -406,10 +433,12 @@ function OpenRouterPage() {
         jsx('div', { style: { fontSize: 18, fontWeight: 600 }, children: 'OpenRouter' }),
         jsx('div', { style: s.heroSub, children: u?.data?.label ? t('keyLabel', u.data.label) : t('heroSub') }),
       ] }),
+      jsx('div', { style: { flex: 1 } }),
+      jsx(Button, { size: 'sm', variant: 'ghost', title: t('keysTitle'), onClick: () => setKeysOpen((v) => !v), children: jsx(Codicon, { name: 'gear', size: 16 }) }),
     ] }),
 
     // API keys (needed by everything below)
-    jsx(KeysSettings, { onSaved: () => setKeysVersion((v) => v + 1) }),
+    keysOpen ? jsx(KeysSettings, { onSaved: () => { setKeysVersion((v) => v + 1); setKeysOpen(false); } }) : null,
     jsx(Separator, { style: { margin: '22px 0' } }),
     // provider routing editor
     jsx(ProviderRouting, { keysVersion }),
@@ -479,7 +508,7 @@ function OpenRouterPage() {
             jsx('th', { key: i, style: s.th, children: h })) }) }),
           jsx('tbody', { children: topModels.map((m) =>
             jsx('tr', { key: m.model, children: [
-              jsx('td', { style: s.tdStrong, children: m.model }),
+              jsx('td', { style: s.tdStrong, children: [m.model, m.cost === 0 && jsx(Badge, { children: t('free') })] }),
               jsx('td', { style: s.td, children: fmtCompact(m.requests) }),
               jsx('td', { style: s.td, children: fmtCompact(m.tokens) }),
               jsx('td', { style: s.td, children: fmtMoney(m.cost) }),
@@ -520,6 +549,7 @@ function ProviderRouting(props) {
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState(null);
+  const [open, setOpen] = useState(false);
 
   const load = () => {
     loadRoutingData()
@@ -570,7 +600,10 @@ function ProviderRouting(props) {
 
   return jsx('div', { style: s.section, children: [
     jsx('div', { style: s.routingHead, children: [
-      jsx('div', { style: s.routingTitle, children: t('routingTitle') }),
+      jsx('button', { type: 'button', onClick: () => setOpen((v) => !v), style: { display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'inherit', font: 'inherit' }, children: [
+        jsx(DisclosureCaret, { open }),
+        jsx('span', { style: s.routingTitle, children: t('routingTitle') }),
+      ] }),
       dirty ? jsx(Badge, { children: t('unsaved') }) : null,
       jsx('div', { style: { flex: 1 } }),
       saveMsg ? jsx('span', { style: { fontSize: 12, color: 'var(--ui-text-secondary)' }, children: saveMsg }) : null,
@@ -578,6 +611,7 @@ function ProviderRouting(props) {
       jsx(Button, { size: 'sm', disabled: !dirty || saving, onClick: save, children: saving ? t('saving') : t('save') }),
     ] }),
 
+    open ? jsx(Fragment, { children: [
     // sort + data_collection + require_parameters
     jsx('div', { style: { display: 'flex', gap: 24, flexWrap: 'wrap', margin: '10px 0' }, children: [
       jsx('div', { children: [
@@ -647,6 +681,7 @@ function ProviderRouting(props) {
           jsx('input', { name: 'p', className: 'oru-input', placeholder: t('addPh'), style: { width: 100 } }),
         ] }),
       ] }) ) }),
+    ] }) : null,
   ] });
 }
 
