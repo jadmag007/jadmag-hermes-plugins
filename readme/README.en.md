@@ -13,7 +13,6 @@ User plugins for the Hermes desktop app.
 Automatically (recommended): download `install.bat` and `install.ps1` from the repository root and run `install.bat`. It downloads the latest version from GitHub, installs/updates the plugins (previous versions are kept in a backup under `%LOCALAPPDATA%\hermes\backups\`) and reminds you to restart Hermes. Running it again updates to the newest version.
 
 Desktop plugins: copy the plugin folder into `%LOCALAPPDATA%\hermes\desktop-plugins\` and restart Hermes.
-`openrouter-usage` also needs its agent backend: copy `openrouter-usage/agent/` into `~/.hermes/plugins/openrouter-usage/`.
 
 ## Languages
 
