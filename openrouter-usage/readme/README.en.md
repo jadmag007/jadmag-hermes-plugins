@@ -15,6 +15,6 @@ enter the management key manually via the gear button at the top right
 Keys are stored locally in the app and sent only to openrouter.ai. The regular
 key covers credits; the management key unlocks activity and routing. The
 provider routing editor is likewise collapsed by default (section heading).
-Free models appear in the statistics at $0.
+Free models appear in the statistics at $0. The activity table can be switched between cost ($) and tokens — sorting and bars follow the selected metric.
 
 See `NOTICE` for the original MIT-licensed work by Philipp (Kartax).

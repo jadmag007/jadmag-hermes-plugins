@@ -26,6 +26,7 @@ const EN = {
   mgmtMissing: 'Management key required for activity and routing — add it via the gear button at the top right.',
   failed: 'failed', noActivity: 'No activity in this period',
   thModel: 'Model', thRequests: 'Requests', thTokens: 'Tokens', thCost: 'Cost',
+  byCost: 'Cost', byTokens: 'Tokens',
   byDay: 'By day', byDayNote: "Today's usage appears here after the day completes (UTC).",
   thDate: 'Date', thReq: 'Req', thIn: 'In', thOut: 'Out',
   noChanges: 'No changes', saved: '✓ saved', saveFailed: e => '⚠ ' + (e || 'save failed'), unavailable: 'unavailable',
@@ -48,9 +49,10 @@ const RU = {
   today: 'Сегодня', thisWeek: 'Эта неделя', thisMonth: 'Этот месяц', keyTotal: 'Итого по ключу',
   activityLast: p => 'Активность — последние ' + p, reqPiece: n => n + ' запросов · ',
   tokPiece: n => n + ' токенов · ', costPiece: n => n + ' — расход',
-  mgmtMissing: 'Для активности и маршррутизации нужен management-ключ — добавьте его под шестерёнкой справа вверху.',
+  mgmtMissing: 'Для активности и маршрутизации нужен management-ключ — добавьте его под шестерёнкой справа вверху.',
   failed: 'не удалось', noActivity: 'Нет активности за этот период',
   thModel: 'Модель', thRequests: 'Запросы', thTokens: 'Токены', thCost: 'Расход',
+  byCost: 'Расход', byTokens: 'Токены',
   byDay: 'По дням', byDayNote: 'Расход за сегодня появится здесь после окончания дня (UTC).',
   thDate: 'Дата', thReq: 'Запр.', thIn: 'Вход', thOut: 'Исход',
   noChanges: 'Нет изменений', saved: '✓ сохранено', saveFailed: e => '⚠ ' + (e || 'не удалось сохранить'), unavailable: 'недоступно',
@@ -404,6 +406,7 @@ function KeysSettings(props) {
 function OpenRouterPage() {
   const t = usePluginI18n('openrouter-usage');
   const [period, setPeriod] = useState('7d');
+  const [metric, setMetric] = useState('cost');
   const [keysVersion, setKeysVersion] = useState(0);
   const [keysOpen, setKeysOpen] = useState(() => !getApiK());
   useEffect(() => { pullPromise = null; pullMissingKeysOnce().then(() => { if (getApiK()) setKeysOpen(false); }).catch(() => {}); }, []);
@@ -428,9 +431,11 @@ function OpenRouterPage() {
 
   const topModels = useMemo(() => {
     if (!a || !a.top_models) return [];
-    const max = Math.max(...a.top_models.map((m) => m.cost || 0), 1e-9);
-    return a.top_models.map((m) => ({ ...m, pct: (m.cost || 0) / max }));
-  }, [a]);
+    const key = metric === 'tokens' ? 'tokens' : 'cost';
+    const rows = [...a.top_models].sort((x, y) => (y[key] - x[key]) || (y.cost - x.cost));
+    const max = Math.max(...rows.map((m) => m[key] || 0), 1e-9);
+    return rows.map((m) => ({ ...m, pct: (m[key] || 0) / max }));
+  }, [a, metric]);
 
   return jsx('div', { style: s.page, children: [
     // header
@@ -499,6 +504,10 @@ function OpenRouterPage() {
         jsx('div', { style: { flex: 1 } }),
         ensureRoutingCss(),
         jsx('div', { className: 'oru-seg', children: [
+          jsx('button', { key: 'cost', className: metric === 'cost' ? 'oru-seg-active' : '', onClick: () => setMetric('cost'), children: t('byCost') }),
+          jsx('button', { key: 'tokens', className: metric === 'tokens' ? 'oru-seg-active' : '', onClick: () => setMetric('tokens'), children: t('byTokens') }),
+        ] }),
+        jsx('div', { className: 'oru-seg', children: [
           jsx('button', { key: '24h', className: period === '24h' ? 'oru-seg-active' : '', onClick: () => setPeriod('24h'), children: '24h' }),
           jsx('button', { key: '7d', className: period === '7d' ? 'oru-seg-active' : '', onClick: () => setPeriod('7d'), children: '7d' }),
         ] }),
@@ -511,7 +520,7 @@ function OpenRouterPage() {
         // top models
         jsx('table', { style: s.table, children: [
           jsx('thead', { children: jsx('tr', { children: [t('thModel'), t('thRequests'), t('thTokens'), t('thCost'), ''].map((h, i) =>
-            jsx('th', { key: i, style: s.th, children: h })) }) }),
+            jsx('th', { key: i, style: ((metric === 'tokens' && i === 2) || (metric === 'cost' && i === 3)) ? { ...s.th, color: 'var(--accent, #e8734a)' } : s.th, children: h })) }) }),
           jsx('tbody', { children: topModels.map((m) =>
             jsx('tr', { key: m.model, children: [
               jsx('td', { style: s.tdStrong, children: [m.model, m.cost === 0 && jsx(Badge, { children: t('free') })] }),
