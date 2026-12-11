@@ -29,38 +29,26 @@ const EN = {
   scopeSession: 'session', scopeRun: 'this run',
   costLine: (a, note, calls, scope) => `Session cost: ${a}${note}, ${calls} requests · tokens (${scope}) · catalog prices`,
   costActual: 'provider actual', costEstimate: 'Hermes estimate',
-  inLine: (n, p) => `  in ${n} tok. × ${p} per 1M`, cacheLine: (n, p) => `  cache ${n} tok. × ${p} per 1M`,
-  cacheWrite: (n, p) => ` + write ${n} tok. × ${p}`, cacheShare: pct => ` (${pct}% of cost)`,
-  outLine: (n, p) => `  out ${n} tok. × ${p} per 1M`, byModelHead: 'By model and task:',
-  byModelRow: (c, m, tag, calls) => `  ${c} — ${m}${tag} · ${calls} req.`, reasonPart: n => `, reasoning ${n}`,
+  cacheShort: (n, c, pct) => `  cache ${n} tok.` + (c ? ` = ${c}` : '') + (pct != null ? ` (${pct}% of cost)` : ''),
   ctxLine: pct => `Context: ${pct}%`, ctxOf: (a, b) => ` (${a} of ${b})`,
   balanceFull: (r, u, t) => `OpenRouter balance: ${r} left, ${u} spent of ${t}`, balanceErr: e => 'OpenRouter balance: ' + e,
-  priceChanges: n => `Price changes: ±${n} (click for list)`,
   sessionTitle: s => 'Session' + (s ? ' · ' + s : ''), modelLine: m => 'Model: ' + m, modelEmpty: 'Model: —',
-  pricesTitle: (src, a, b, c) => `Prices per 1M (${src}): in ${a}, out ${b}, cache ${c}`,
-  srcCatalog: 'catalog', srcList: 'model list', freeModel: 'Free model', pricesEmpty: 'Prices: —',
-  balanceTitle: (r, t) => `Balance: ${r} left of ${t}`, balanceEmpty: 'Balance: —', clickSummary: 'Click for full summary',
-  notifyTitle: 'Session cost', noChanges: 'No price changes since the last snapshot.',
-  upHead: 'Price increases:', downHead: 'Price decreases:', fieldInput: 'input', fieldOutput: 'output', fieldCache: 'cache'
+  freeModel: 'Free model',
+  balanceTitle: (r, t) => `Balance: ${r} left of ${t}`, balanceEmpty: 'Balance: —', clickSummary: 'Click for short summary',
+  notifyTitle: 'Session cost'
 };
 const RU = {
   numLocale: 'ru-RU', warnPrice: '⚠цена', cachePart: (n, c) => `кэш ${n}/${c}`, balancePart: r => 'ост. ' + r,
   scopeSession: 'сессия', scopeRun: 'этот запуск',
   costLine: (a, note, calls, scope) => `Расход сессии: ${a}${note}, ${calls} запросов · токены ${scope} · цены по каталогу`,
   costActual: 'факт по ответу провайдера', costEstimate: 'оценка Hermes',
-  inLine: (n, p) => `  вход ${n} ток. × ${p} за 1M`, cacheLine: (n, p) => `  кэш ${n} tok. × ${p} за 1M`,
-  cacheWrite: (n, p) => ` + запись ${n} ток. × ${p}`, cacheShare: pct => ` (${pct}% расхода)`,
-  outLine: (n, p) => `  исход ${n} ток. × ${p} за 1M`, byModelHead: 'По моделям и задачам:',
-  byModelRow: (c, m, tag, calls) => `  ${c} — ${m}${tag} · ${calls} запр.`, reasonPart: n => `, reasoning ${n}`,
+  cacheShort: (n, c, pct) => `  кэш ${n} tok.` + (c ? ` = ${c}` : '') + (pct != null ? ` (${pct}% расхода)` : ''),
   ctxLine: pct => `Контекст: ${pct}%`, ctxOf: (a, b) => ` (${a} из ${b})`,
   balanceFull: (r, u, t) => `Баланс OpenRouter: остаток ${r}, израсходовано ${u} из ${t}`, balanceErr: e => 'Баланс OpenRouter: ' + e,
-  priceChanges: n => `Изменения цен: ±${n} (клик за списком)`,
   sessionTitle: s => 'Сессия' + (s ? ' · ' + s : ''), modelLine: m => 'Модель: ' + m, modelEmpty: 'Модель: —',
-  pricesTitle: (src, a, b, c) => `Цены за 1M (${src}): вход ${a}, исход ${b}, кэш ${c}`,
-  srcCatalog: 'каталог', srcList: 'список моделей', freeModel: 'Модель бесплатная', pricesEmpty: 'Цены: —',
-  balanceTitle: (r, t) => `Баланс: остаток ${r} из ${t}`, balanceEmpty: 'Баланс: —', clickSummary: 'Клик — полная сводка',
-  notifyTitle: 'Расход сессии', noChanges: 'Изменений цен с прошлого снимка нет.',
-  upHead: 'Подорожали:', downHead: 'Подешевели:', fieldInput: 'вход', fieldOutput: 'исход', fieldCache: 'кэш'
+  freeModel: 'Модель бесплатная',
+  balanceTitle: (r, t) => `Баланс: остаток ${r} из ${t}`, balanceEmpty: 'Баланс: —', clickSummary: 'Клик — краткая сводка',
+  notifyTitle: 'Расход сессии'
 };
 const LOCALES = { en: EN, ru: RU };
 
@@ -153,22 +141,6 @@ function estimateCost(u, price) {
   return (input * price.input + cacheRead * price.cache + output * price.output) / 1e6;
 }
 
-const FIELD_KEYS = { prompt: 'fieldInput', completion: 'fieldOutput', cache_read: 'fieldCache' };
-const sign = pct => (pct > 0 ? '+' : '') + pct + '%';
-
-function detailsText(lines, changes, t) {
-  const parts = lines.filter(Boolean);
-  if (!changes || !changes.length) {
-    parts.push(t('noChanges'));
-    return parts.join('\n\n');
-  }
-  const up = changes.filter(c => c.pct > 0);
-  const down = changes.filter(c => c.pct < 0);
-  const fmt = c => `${c.model} · ${t(FIELD_KEYS[c.field] || c.field)} ${sign(c.pct)} (${fmtPrice(c.from)} → ${fmtPrice(c.to)})`;
-  if (up.length) parts.push(t('upHead') + '\n' + up.slice(0, 6).map(fmt).join('\n'));
-  if (down.length) parts.push(t('downHead') + '\n' + down.slice(0, 6).map(fmt).join('\n'));
-  return parts.join('\n\n');
-}
 
 // ── панель ───────────────────────────────────────────────────────────────────
 
@@ -222,7 +194,7 @@ function MeterPanel() {
 
   const db = qs.data && !qs.data.error ? qs.data : null;
   const price = qp.data || qg.data || null;
-  const changes = (qc.data && qc.data.changes) || [];
+  // qc ('/prices') keeps gateway price snapshots fresh — side effect only.
   const balance = qb.data && !qb.data.error ? qb.data : null;
 
   const exact = db && db.cost_usd != null && db.calls ? Number(db.cost_usd) : null;
@@ -290,43 +262,29 @@ function MeterPanel() {
   const lines = [];
   if (tok.input || tok.output || tok.calls) {
     lines.push(t('costLine', (isExact ? '' : '≈') + fmtUsd(cost), db && db.cost_status ? ' (' + t(db.cost_status === 'actual' ? 'costActual' : 'costEstimate') + ')' : '', tok.calls || 0, tok.scope));
-    lines.push(t('inLine', tok.input.toLocaleString(t('numLocale')), fmtPrice(price && price.input)));
-    lines.push(t('cacheLine', cacheTokens.toLocaleString(t('numLocale')), fmtPrice(price && price.cache))
-      + (tok.cache_write ? t('cacheWrite', tok.cache_write.toLocaleString(t('numLocale')), fmtPrice(price && price.input)) : '')
-      + (cacheCost != null ? ' = ' + fmtUsd(cacheCost) + (cost > 0 ? t('cacheShare', Math.round((cacheCost / cost) * 100)) : '') : ''));
-    lines.push(t('outLine', tok.output.toLocaleString(t('numLocale')), fmtPrice(price && price.output)));
-    const rows = (db && db.by_model) || [];
-    if (rows.length > 1) {
-      lines.push(t('byModelHead'));
-      for (const r of rows.slice(0, 6)) {
-        const tag = r.task ? ` · ${r.task}` : '';
-        lines.push(t('byModelRow', fmtUsd(r.cost_usd), r.model.split('/').pop(), tag, r.calls)
-          + (r.reasoning ? t('reasonPart', r.reasoning.toLocaleString(t('numLocale'))) : ''));
-      }
-    }
+    lines.push(t('cacheShort', cacheTokens.toLocaleString(t('numLocale')),
+      cacheCost != null ? fmtUsd(cacheCost) : null,
+      cacheCost != null && cost > 0 ? Math.round((cacheCost / cost) * 100) : null));
     if (ctxPct != null) lines.push(t('ctxLine', ctxPct) + (u.context_used && u.context_max ? t('ctxOf', u.context_used.toLocaleString(t('numLocale')), u.context_max.toLocaleString(t('numLocale'))) : ''));
   }
   lines.push(balance
     ? t('balanceFull', fmtUsd(balance.remaining), fmtUsd(balance.usage), fmtUsd(balance.total))
     : t('balanceErr', errText(qb.error) || '—'));
-  if (changes.length) lines.push(t('priceChanges', changes.length));
 
   const title = [
     t('sessionTitle', shortModel),
     modelId ? t('modelLine', modelId) : t('modelEmpty'),
-    price && !price.free
-      ? t('pricesTitle', price.source === 'rest' ? t('srcCatalog') : t('srcList'), fmtPrice(price.input), fmtPrice(price.output), fmtPrice(price.cache))
-      : (price && price.free ? t('freeModel') : t('pricesEmpty')),
+    price && price.free ? t('freeModel') : null,
     balance ? t('balanceTitle', fmtUsd(balance.remaining), fmtUsd(balance.total)) : t('balanceEmpty'),
     t('clickSummary')
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 
   return jsx('span', {
     style: chipStyle,
     title,
     onClick: () => {
       try {
-        host.notify({ kind: 'info', title: t('notifyTitle'), message: detailsText(lines, changes, t), detail: model || '' });
+        host.notify({ kind: 'info', title: t('notifyTitle'), message: lines.join('\n\n'), detail: model || '' });
       } catch (e) { console.error('[apelsinka-meter] notify:', e); }
     },
     children: parts.join(' · ')
